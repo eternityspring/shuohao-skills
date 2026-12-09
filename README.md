@@ -30,6 +30,10 @@ English | [中文](README.zh.md) | [X @eternityspring](https://x.com/eternityspr
 <td>Thanks to <a href="https://go.apimart.ai/tw-shuohao-skills">APIMart</a> for sponsoring this project! APIMart is a low-cost API platform for AI image & video generation — GPT-Image-2 from $0.006/image, 160+ images per dollar. One async API covers both image and video: submit a task, get an ID, fetch results via polling or callback. Batch tens of thousands of images without timeouts, switch models without changing code. Pay-as-you-go with no monthly fee — <a href="https://go.apimart.ai/tw-shuohao-skills">sign up here</a> to get started.</td>
 </tr>
 <tr>
+<td width="180"><a href="https://metaso.cn/minimax-h3/?s=reelbench"><img src="assets/metaso-logo.png" alt="秘塔科技" width="150"></a></td>
+<td><strong>MiniMax H3 视频生成 API｜<a href="https://metaso.cn/minimax-h3/?s=reelbench">秘塔科技</a></strong><br>秘塔科技提供高性价比的 MiniMax H3 视频生成服务：视频生成1分钱一秒，我们准备了8000张GPU支撑服务：768P 低至0.01元/秒，1080P 低至0.016元/秒。支持直出30秒视频、API 兼容 OpenAI 协议、ComfyUI，比本地部署还便宜。<br>🎁 通过 <a href="https://metaso.cn/minimax-h3/?s=reelbench">reelbench专属链接注册</a>，即可领取赠送额度及专属优惠。</td>
+</tr>
+<tr>
 <td width="180"><a href="https://studio.reelbenchai.com"><img src="assets/reelbench-first-screen-en.png" alt="Reelbench Studio" width="150"></a></td>
 <td><a href="https://studio.reelbenchai.com">Reelbench Studio</a> is a paid AI video workspace built by the author of these skills, delivered as source code that runs offline. Local Codex handles understanding, breakdown and orchestration, a self-hosted ComfyUI generates the images and video, and your assets and projects stay on your own machine.</td>
 </tr>
