@@ -34,6 +34,10 @@ English | [中文](README.zh.md) | [X @eternityspring](https://x.com/eternityspr
 <td><strong>视频生成 API｜<a href="https://metaso.cn/minimax-h3/?s=reelbench">秘塔科技</a></strong><br>【MiniMax H3】视频生成1分钱一秒，我们准备了8000张GPU支撑服务：768P 低至0.01元/秒，1080P 低至0.016元/秒。支持直出30秒视频、API 兼容 OpenAI 协议、ComfyUI，比本地部署还便宜。<br>【HappyWan】限时折扣：5.8折！<br>🎁 通过 <a href="https://metaso.cn/minimax-h3/?s=reelbench">reelbench专属链接注册</a>，即可领取赠送额度及专属优惠。</td>
 </tr>
 <tr>
+<td width="180"><a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_shuohao-skills"><img src="assets/compshare-logo.png" alt="优云智算" width="150"></a></td>
+<td><a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_shuohao-skills">优云智算</a>提供高性价比 H3 视频生成服务，涵盖文生视频、首尾帧及全能参考。支持最长 30s 视频、4K 画质，768P 仅 0.08 元/秒。支持 API 调用、企业高并发、自助开票。通过<a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_shuohao-skills">专属链接</a>注册，即可领取免费赠送额度。</td>
+</tr>
+<tr>
 <td width="180"><a href="https://studio.reelbenchai.com"><img src="assets/reelbench-first-screen-en.png" alt="Reelbench Studio" width="150"></a></td>
 <td><a href="https://studio.reelbenchai.com">Reelbench Studio</a> is a paid AI video workspace built by the author of these skills, delivered as source code that runs offline. Local Codex handles understanding, breakdown and orchestration, a self-hosted ComfyUI generates the images and video, and your assets and projects stay on your own machine.</td>
 </tr>
