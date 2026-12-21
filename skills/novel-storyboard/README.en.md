@@ -9,15 +9,18 @@ Storyboarding for AI short drama: turns novel-script's beat flow into a worklist
 ```
 segment = one video-generation call, ≤ 15s, never crosses scenes
  ├─ cuts × 3–5 = intra-segment edits, 2–5s each (hard gate), each claiming script beats
- ├─ frames    = one keyframe per cut: the master frame pinned at 0.00s,
- │              sub-frames pinned at their own cut marks
- └─ H3 prompt = one per segment; multi-picture alignment + [Shot k] cut times audited verbatim
+ ├─ frames    = one keyframe prompt per cut; generating the images is optional
+ │              (the default H3 format does not need them)
+ └─ H3 prompt = one per segment; full-reference format by default: scene / character / prop
+                sheets attached, subject numbering and cut times audited verbatim
 ```
 
-- **A dialogue's shot–reverse-shot lives inside one segment, one generation** — wide, close on A, close on B are separate 2–5s cuts, each composition controlled by its own storyboard frame instead of gambling on prose
-- **The alignment instruction is derived, not written** — the multi-picture line (`Picture 2 aligns with the 3.00-second mark…`) and every `[Shot k] At 00:0X.XXX` cut time are computed from cut durations, and validate audits them **character for character**: change a duration without updating the prompt and it blocks
-- **Prompts follow the official spec: English by default, one shot per line** — each shot on its own line with its cut time; dialogue, lyrics and on-screen text keep their original language per the official rules (`<d>[Chinese] …</d>` verbatim). `promptLang: 'zh'` switches the whole prompt to Chinese. The writing spec is internalized as `references/h3-prompt.md` — **this skill is self-contained and depends on no external skill**
-- **Frames are asset composition, not invention** — every frame carries a reference manifest: the scene / character / prop sheets it must be built from. **This skill does not generate the images**; the prompt and that manifest are the deliverable
+- **A dialogue's shot–reverse-shot lives inside one segment, one generation** — wide, close on A, close on B are separate 2–5s cuts, each composition spelled out in the composition fields and the shot text
+- **H3 full-reference format (Ref2VA) by default, no storyboard frames needed** — each segment attaches only the scene, character and prop sheets, and the prompt follows the official six-section English structure (subject_definitions / summary / retention_analysis / detailed_description / overall_soundscape / non_diegetic_music), where `<Subject N>` is the N-th sheet. Aimed at local open-weight setups such as ComfyUI
+- **The structure is derived, not written** — subject numbering (scene → characters → props), which shots each subject appears in, and every `[Shot k] At 00:0X.XXX` cut time are computed from the cuts, and validate audits them **character for character**: change a duration or who is on screen without updating the prompt and it blocks
+- **Prompts follow the official spec: English, one shot per line** — each shot on its own line with its cut time; dialogue, lyrics and on-screen text keep their original language per the official rules (`<d>[Chinese] …</d>` verbatim). The writing spec is internalized as `references/h3-ref2va-prompt.md` — **this skill is self-contained and depends on no external skill**
+- **Already have storyboard frames? Write the multi-picture alignment format instead** — each frame is pinned at its own cut mark and controls that cut's composition (`references/h3-prompt.md`; `promptLang: 'zh'` switches it to Chinese). The two formats are detected from the prompt itself, and `export` follows
+- **Design sheets are the foundation of asset composition** — every segment carries a reference manifest: the scene / character / prop sheets it is built from. **This skill does not generate images**; the prompts and that manifest are the deliverable
 
 Outputs `storyboard.json`, a Markdown shot list, and a self-contained `storyboard-report.html`:
 
@@ -38,8 +41,8 @@ Same stance as the other four skills in this repo: **a checklist the model grade
 | Segment ID discipline | `E01-01` format, sequential — the segment ID is the asset filename |
 | Size word | the Chinese shot-size word (e.g. 特写) must appear in the cut's frame prompt |
 | Camera vocabulary | camera moves use H3's official terms (`Push In` / `Pan Left` / `Tracking Shot`…) and must appear inside **that cut's own [Shot k] passage** |
-| **H3 structure** | the alignment line is **derived from the cut structure and audited verbatim**; three fields in order; every `[Shot k]` cut time equals the running sum of prior cut durations |
-| **H3 dialogue verbatim** | every claimed line appears verbatim inside a `<d>` block — one changed punctuation mark fails |
+| **H3 structure** | full reference: six sections in order, the `[reference generation]` prefix, every subject defined with its source picture, `(appears in …)` shot lists **derived from the cuts and audited verbatim**, every on-screen subject labelled inside its own shot, at most 9 sheets per segment. Multi-picture alignment: the alignment line is **derived from the cut structure and audited verbatim**, three fields in order. Both: every `[Shot k]` cut time equals the running sum of prior cut durations; mixing the two formats also fails |
+| **H3 dialogue verbatim** | every claimed line appears verbatim inside a `<d>` block — one changed punctuation mark fails; full reference also checks that a speaker with an attached sheet is written as `<Subject N> (Sx)` |
 | **Prompt language consistency** | prose audited both ways against `promptLang`: Chinese drama written in English fails, English mode mixing Chinese fails |
 | Frame-prompt hygiene | Chinese, non-empty (it names characters on purpose — a name points at the attached design sheet) |
 | No names in video prompts | the H3 body (in either language) and the Seedance shot text carry no character names or aliases — required by both official prompt guides. Checked with `--outline` / `--cast`; skipping is **announced** |
@@ -78,7 +81,7 @@ A single-page, 1600px-wide review document. Reports render with a Chinese UI by 
 
 - **KPI band**: segments / cuts with average length / total vs target / generation batches / segments carrying dialogue
 - **Cut rhythm strip** (the signature chart): one band per episode, **thick separators = segment boundaries (one generation each)**, slice width = cut duration share, color depth = shot size; click a slice to jump to its segment card
-- **Segment cards**: the master frame follows the top-level `aspectRatio` contract (`16:9` by default, `9:16` for a vertical board; legacy `_meta.orientation` and frame-tail tags remain compatibility fallbacks) (an honest prompt placeholder when not generated), a sub-frame strip, then a **50/50 split**: cut rows on the left (start mark · seconds · size · camera · recipe · picture summary **auto-derived from the claimed script beats**), and an H3 prompt panel on the right — one shot per line, with one-click copy
+- **Segment cards**: the master frame follows the top-level `aspectRatio` contract (`16:9` by default, `9:16` for a vertical board; legacy `_meta.orientation` and frame-tail tags remain compatibility fallbacks) (an honest prompt placeholder when not generated), a sub-frame strip, then a **50/50 split**: cut rows on the left (start mark · seconds · size · camera · recipe · picture summary **auto-derived from the claimed script beats**), and an H3 prompt panel on the right — the tab names the format, full-reference segments list which sheet each Picture is, one shot per line, with one-click copy
 - **Generation batch list**: segments sharing a scene + lighting state form one batch around one environment reference image
 - **Audio alignment list**: every dialogue line mapped to **segment#cut** — the worklist for placing TTS audio, fully computed
 - **Quality gates** panel + header badge + **Export JSON** (downloads `storyboard.json` verbatim)
@@ -94,7 +97,7 @@ novel-script     → script.json     (the drama: scenes, beats, lines)
 novel-storyboard → storyboard.json (how to shoot: segments, cuts, frames, H3 prompts)
 ```
 
-`seed <script.json> --eps 1-3 --aspect 16:9` deterministically expands each scene's beat list (numbers, per-beat seconds, speakers) as the cutting worksheet and writes the official top-level `aspectRatio`; accepted values are `16:9` and `9:16`, with `16:9` as the default. `validate --script` is mandatory; `--outline` / `--cast` enable the name ban, `--art` gets scene names and sheet thumbnails into the report. Each frame ships a prompt plus the reference manifest naming the upstream sheets it must be built from; generation happens downstream. The H3 prompt plus the frame set goes straight to MiniMax H3.
+`seed <script.json> --eps 1-3 --aspect 16:9` deterministically expands each scene's beat list (numbers, per-beat seconds, speakers) as the cutting worksheet and writes the official top-level `aspectRatio`; accepted values are `16:9` and `9:16`, with `16:9` as the default. `validate --script` is mandatory; `--outline` / `--cast` enable the name ban, `--art` gets scene names and sheet thumbnails into the report. Each segment ships an H3 prompt plus the reference manifest naming the upstream sheets it is built from, and goes straight to MiniMax H3; frame prompts are still written for every cut, and generating frames, if you want them, happens downstream.
 
 ## CLI
 
@@ -105,8 +108,14 @@ node scripts/novel-storyboard.mjs checkup sb.json --script script.json
 node scripts/novel-storyboard.mjs validate sb.json --script script.json --shots /path/to/cards   # optional: the 18th gate
 node scripts/novel-storyboard.mjs render sb.json --html --script script.json --outline outline.json --art art.json > storyboard-report.html
 node scripts/novel-storyboard.mjs render sb.json --html --lang en --script script.json --outline outline.json --art art.json > storyboard-report.html   # English report UI
-node scripts/novel-storyboard.mjs export sb.json --script script.json   # per-segment folders: f1..fN.png + prompt.md
+node scripts/novel-storyboard.mjs export sb.json --script script.json \
+     --outline outline.json --art art.json --images images --style style.txt   # per-segment folders
 ```
+
+`export` writes one folder per segment — everything one H3 generation needs. The format follows the `h3Prompt`, so the command does not change:
+
+- **Full reference (default)**: `prompt.md` plus sheets `ref-1.png …`, looked up as `<name>-sheet.png` in `--images` and copied in Picture order (so pass `--outline` and `--art`). `prompt.md` opens with a Picture ↔ sheet table; the one or two English style sentences from `--style` are inserted before `[Shot 1]`. The root `manifest.json` lists attachments and missing files
+- **Multi-picture alignment**: frames `f1..fN.png` next to `prompt.md` (whose header names f1.png as the first frame and the second each frame is pinned at), with a root `manifest.json` of pictures, cut times and missing frames
 
 ## Limits
 
@@ -114,7 +123,8 @@ node scripts/novel-storyboard.mjs export sb.json --script script.json   # per-se
 - Lip-sync is out of scope for now — that belongs to the generation pipeline
 - Seconds are a **generation order, not an estimate**; tune the segment cap and cut-rhythm range in `params` per your model
 - Report UI ships in Chinese (default) and English — pick with `--lang`; the prompt language is controlled separately by `promptLang` (English by default)
-- Generate the first segment's full frame set (3–5 images) for approval before committing — one episode is ~30–40 frames, and a wrong art direction wastes the batch
+- If you generate frames, do the first segment's full set (3–5 images) for approval before committing — one episode is ~30–40 frames, and a wrong art direction wastes the batch
+- Not yet tested for the full-reference format: whether hosted services rewrite the six-section prompt again, and whether multi-view character sheets get read as several people
 
 ## Selftest
 
@@ -122,8 +132,8 @@ node scripts/novel-storyboard.mjs export sb.json --script script.json   # per-se
 node scripts/selftest.mjs
 ```
 
-338 assertions — beat expansion, H3 skeleton derivation, Seedance assembly, stats and batching, gate-defeating cases, recipe-card parsing and mounting, seed, rendering (both report UI languages, frame-slot aspect), H3 and Seedance export. No model calls, runs in about a second.
+424 assertions — beat expansion, H3 skeleton derivation (both full-reference and multi-picture alignment), Seedance assembly, stats and batching, gate-defeating cases, recipe-card parsing and mounting, seed, rendering (both report UI languages, frame-slot aspect), H3 and Seedance export. No model calls, runs in about a second.
 
-The bundled example (`examples/渡口-storyboard.json`) is a complete episode-1 storyboard — 10 segments, 34 cuts claiming all 35 script beats at ~3.5s per cut, 119s against a 120s target, 2 generation batches, every segment carrying a fully audited H3 prompt.
+The bundled example (`examples/渡口-storyboard.json`) is a complete episode-1 storyboard — 10 segments, 34 cuts claiming all 35 script beats at ~3.5s per cut, 119s against a 120s target, 2 generation batches, every segment carrying a fully audited H3 prompt in the full-reference format.
 
 **Only tested on macOS + Node 24.**

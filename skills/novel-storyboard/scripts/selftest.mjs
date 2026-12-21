@@ -23,7 +23,16 @@ import {
   h3AlignmentLine,
   h3CutSlices,
   h3CutTime,
+  h3Mode,
   h3Remainder,
+  h3RetentionHead,
+  h3Sections,
+  h3WithStyle,
+  H3_REF_FIELDS,
+  H3_REF_MAX_PICTURES,
+  ref2vaProblems,
+  segSubjects,
+  sheetRefs,
   loadRecipes,
   parseCardFields,
   paramsOf,
@@ -40,7 +49,10 @@ import {
 } from './novel-storyboard.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = JSON.parse(readFileSync(join(here, '../examples/渡口-storyboard.json'), 'utf8'));
+// 多图对齐格式（I2VA）的夹具：旧格式照常校验、导出，这批断言守着它不回退
+const FIXTURE = JSON.parse(readFileSync(join(here, '../references/test-fixtures/渡口-storyboard-i2va.json'), 'utf8'));
+// 默认格式（全能参考）就是自带样例
+const REF = JSON.parse(readFileSync(join(here, '../examples/渡口-storyboard.json'), 'utf8'));
 const SCRIPT = JSON.parse(readFileSync(join(here, '../references/test-fixtures/upstream/渡口-script.json'), 'utf8'));
 const OUTLINE = JSON.parse(readFileSync(join(here, '../references/test-fixtures/upstream/渡口-outline.json'), 'utf8'));
 const CAST = JSON.parse(readFileSync(join(here, '../references/test-fixtures/upstream/渡口-cast.json'), 'utf8'));
@@ -687,6 +699,178 @@ eq(GATE_LOG, '.gates.jsonl', '日志文件名固定');
   eq(pack.copies.length, 0, '分镜路径不拷设定图');
 }
 
+/* ---------------- H3 全能参考（默认格式） ---------------- */
+
+{
+  const r01 = REF.episodes[0].segments[0];
+  eq(h3Mode(r01.h3Prompt), 'ref2va', '以 subject_definitions: 开头的是全能参考');
+  eq(h3Mode(FIXTURE.episodes[0].segments[0].h3Prompt), 'i2va', '旧数据按多图对齐识别，不用迁移');
+  eq(h3Mode('  \n' + r01.h3Prompt), 'ref2va', '开头的空白不影响识别');
+  eq(h3Mode(undefined), 'i2va', '空提示词不崩');
+
+  // 主体编号：场景 → 人物（按出场顺序）→ 道具（按出场顺序）
+  const subs = segSubjects(r01, 'S02');
+  eq(subs.map((x) => x.id).join(','), 'S02,C01,C03,C04,P01', '主体顺序：场景、按出场顺序的人物、道具');
+  eq(subs[0].shots.join(','), '1,2,3,4', '场景每一镜都在');
+  eq(subs[2].shots.join(','), '2,3', '人物的出场镜头由 cut.characters 推导');
+  eq(subs[4].shots.join(','), '1', '道具的出场镜头由 cut.props 推导');
+  eq(segSubjects(r01).length, 4, '不知道场景时没有场景主体');
+  eq(segSubjects({ cuts: [{ characters: ['VO', 'C01'] }] }).map((x) => x.id).join(','), 'C01', '画外音不是主体，不挂图');
+  eq(h3RetentionHead(2, [1, 3]), '<Subject 2> (appears in [Shot 1], [Shot 3]):', 'retention 行的固定开头');
+
+  const names = {
+    scene: (id) => ART.scenes.find((x) => x.id === id)?.name ?? id,
+    char: (id) => OUTLINE.characters.find((x) => x.id === id)?.name ?? id,
+    prop: (id) => ART.props.find((x) => x.id === id)?.name ?? id,
+  };
+  const refs = sheetRefs(r01, 'S02', names);
+  eq(refs.map((x) => x.file).join(','), '渡口栈桥-sheet.png,沈知微-sheet.png,老周-sheet.png,胡二爷-sheet.png,旧皮箱-sheet.png', '设定图文件名按显示名取');
+  eq(sheetRefs(r01, 'S02')[1].file, 'C01-sheet.png', '不给名字就按编号找');
+  // Seedance 的参考图与全能参考的 <Subject N> 同一个顺序
+  const sd = seedancePrompt(r01, { scene: expanded.get(1).scenes[0], names });
+  eq(sd.refs.map((x) => x.file).join(','), refs.map((x) => x.file).join(','), 'Seedance 参考图与 H3 主体编号一致');
+
+  const sec = h3Sections(r01.h3Prompt);
+  eq(sec.length, 6, '六段都切得出来');
+  ok(sec[1].startsWith('[reference generation]'), 'summary 以任务类型开头');
+  eq(h3Sections(r01.h3Prompt.replace('summary:', 'synopsis:')), null, '缺字段返回 null');
+  const slices = h3CutSlices(r01.h3Prompt, 4);
+  ok(slices[2].startsWith('[Shot 3]') && !slices[2].includes('[Shot 4]'), '全能参考按 detailed_description 切镜头段落');
+  ok(!slices[0].includes('appears in'), '切片不吃到 retention_analysis 里的 [Shot k]');
+
+  const styled = h3WithStyle(r01.h3Prompt, 'The target video uses a muted, cinematic period-drama look.\n');
+  ok(styled.includes('detailed_description:\nThe target video uses a muted, cinematic period-drama look.\n[Shot 1]'), '画风句插在 [Shot 1] 之前');
+  eq(h3WithStyle(r01.h3Prompt, '  '), r01.h3Prompt, '没有画风句就原样');
+  ok(h3WithStyle(r01.h3Prompt, 'cost $& more').includes('\ncost $& more\n'), '画风句里的 $ 原样保留');
+  eq(H3_REF_FIELDS.length, 6, '官方六段');
+}
+
+ok(gateReport(REF, CTX).every((g) => g.ok), '全能参考样例带全部上游全部门通过');
+eq(validateStoryboard(REF, CTX).length, 0, '全能参考样例零违规');
+eq(gateReport(REF, CTX).length, 18, '门数不变，.gates.jsonl 的历史接得上');
+ok(gateReport(REF, {}).every((g) => g.ok), '全能参考不带上游也通过（主体检查需要剧本，跳过）');
+{
+  // 逐条击穿：改一处，h3-structure 当场拦
+  // 每条带上期望的报错原文：确认拦下它的就是要测的那一条，不是顺带改坏的别处
+  const breaks = [
+    ['summary 缺任务类型前缀', (h) => h.replace('[reference generation] ', ''), 'summary 要以 [reference generation] 开头'],
+    ['六段顺序打乱', (h) => h.replace('summary:', 'tmp:').replace('retention_analysis:', 'summary:').replace('tmp:', 'retention_analysis:'), '六个字段缺失或顺序不对'],
+    ['出场镜头写错', (h) => h.replace('<Subject 3> (appears in [Shot 2], [Shot 3])', '<Subject 3> (appears in [Shot 2])'), 'retention_analysis 缺「<Subject 3> (appears in [Shot 2], [Shot 3]): …」'],
+    ['保留标记不在枚举里', (h) => h.replace('<Subject 2> (appears in [Shot 1]): fully_preserved', '<Subject 2> (appears in [Shot 1]): kept'), '<Subject 2> 的保留标记要是'],
+    ['retention 里写了说话人编号', (h) => h.replace('): fully_preserved - the young woman', '): fully_preserved - (S2) the young woman'), 'retention_analysis 里不写 (Sx)'],
+    ['定义没注明来源图', (h) => h.replace('young woman in <Picture 2>', 'young woman'), '没有注明来源 <Picture 2>'],
+    ['少定义一个主体', (h) => h.replace(/<Subject 5> is [^\n]*\n/, ''), 'subject_definitions 缺「<Subject 5> is …」'],
+    ['多出没有附件的标签', (h) => h.replace('hurries along the gangplank shouting', 'hurries along the gangplank past <Subject 6> shouting'), '没有对应附件的标签 <Subject 6>'],
+    ['手写了画风开场句', (h) => h.replace('detailed_description:\n', 'detailed_description:\nThe target video uses a cinematic style.\n'), 'detailed_description 要直接从 [Shot 1] 开始'],
+    ['切点时刻漂了', (h) => h.replace('[Shot 3] At 00:06.000,', '[Shot 3] At 00:06.500,'), '缺「[Shot 3] At 00:06.000,」'],
+    ['画内人物没进自己的镜头段落', (h) => h.replace('the shot cuts to a wide tracking shot along the gangplank. <Subject 4>,', 'the shot cuts to a wide tracking shot along the gangplank. The peddler,').replace('<Subject 4> (S2) shouts', 'he (S2) shouts'), '[Shot 4] 里没有 <Subject 4>'],
+    ['出现了 <Audio N>', (h) => h.replace('non_diegetic_music:\n', 'non_diegetic_music:\n<Audio 1> '), '不该出现 <Video N> / <Audio N>'],
+  ];
+  for (const [label, edit, want] of breaks) {
+    const doc = clone(REF);
+    const seg = doc.episodes[0].segments[0];
+    const before = seg.h3Prompt;
+    seg.h3Prompt = edit(seg.h3Prompt);
+    ok(seg.h3Prompt !== before, `击穿用例真的改到了提示词：${label}`);
+    const g = gate(doc, 'h3-structure');
+    ok(!g.ok && g.detail.includes(want), `全能参考：${label}，h3-structure 拦下（${want}）`);
+  }
+}
+{
+  // 超过 9 张设定图：门拦，不静默裁剪
+  const doc = clone(REF);
+  doc.episodes[0].segments[0].cuts[0].characters = ['C01', 'C10', 'C11', 'C12', 'C13', 'C14', 'C15'];
+  const g = gate(doc, 'h3-structure');
+  ok(!g.ok && g.detail.includes(`上限 ${H3_REF_MAX_PICTURES} 张`), '一段超过 9 张设定图被拦，提示拆段');
+}
+{
+  // 说话人写法：画面里有设定图的说话人写成 <Subject N> (Sx)
+  const doc = clone(REF);
+  const seg = doc.episodes[0].segments[0];
+  seg.h3Prompt = seg.h3Prompt.replace('<Subject 3> (S1) has risen', '<Subject 3>, who (S1) has risen');
+  ok(gate(doc, 'h3-structure').ok, '只改说话人写法时结构门照常通过');
+  const g = gate(doc, 'h3-dialogue');
+  ok(!g.ok && g.detail.includes('<Subject 3> (Sx)'), '说话人没写成 <Subject N> (Sx) 被拦');
+}
+{
+  // 画外音（VO）不对应任何设定图，不查 <Subject N> (Sx)
+  const doc = clone(REF);
+  const seg = doc.episodes[0].segments[9];
+  seg.h3Prompt = seg.h3Prompt.replace('<Subject 2> (S1) says in an off-screen voiceover', 'A cold young female voice (S1) says in an off-screen voiceover');
+  ok(gate(doc, 'h3-dialogue').ok, '画外音说话人可以只写声音描述 + (Sx)');
+}
+{
+  const doc = clone(REF);
+  doc.episodes[0].segments[2] = clone(FIXTURE.episodes[0].segments[2]);
+  const g = gate(doc, 'h3-structure');
+  ok(!g.ok && g.detail.includes('混用两种 H3 格式'), '同一份分镜混用两种格式被拦');
+}
+{
+  const doc = clone(REF);
+  doc.promptLang = 'zh';
+  ok(!gate(doc, 'h3-structure').ok, '全能参考只有英文口径，promptLang=zh 被拦');
+}
+{
+  const doc = clone(REF);
+  const seg = doc.episodes[0].segments[0];
+  seg.h3Prompt = seg.h3Prompt.replace('A medium tracking shot follows', 'The camera follows');
+  ok(!gate(doc, 'camera-phrase').ok, '全能参考下运镜词同样要进自己的 [Shot k] 段落');
+}
+{
+  const doc = clone(REF);
+  doc.episodes[0].segments[0].h3Prompt += ' 浓雾弥漫。';
+  ok(!gate(doc, 'h3-lang').ok, '全能参考在 <d> 之外混入中文被拦');
+}
+{
+  const doc = clone(REF);
+  const seg = doc.episodes[0].segments[0];
+  seg.h3Prompt = seg.h3Prompt.replace('<Subject 3> is the elderly ferryman', '<Subject 3> is 老周, the elderly ferryman');
+  ok(!gate(doc, 'prompt-no-names').ok, '全能参考的主体定义同样禁角色名');
+}
+{
+  const doc = clone(REF);
+  const seg = doc.episodes[0].segments[0];
+  seg.h3Prompt = seg.h3Prompt.replace('<Subject 3> (appears in [Shot 2], [Shot 3])', '<Subject 3> (appears in [Shot 2])');
+  ok(gate(doc, 'h3-structure', {}).ok, '没给剧本时不查主体（不知道场景就推不出编号）');
+  ok(ref2vaProblems(seg.h3Prompt, seg.cuts, segSubjects(seg, 'S02')).length > 0, '给了场景就查得出来');
+}
+
+/* ---------------- exportPack（H3 全能参考投产包） ---------------- */
+
+{
+  const names = {
+    scene: (id) => ART.scenes.find((x) => x.id === id)?.name ?? id,
+    char: (id) => OUTLINE.characters.find((x) => x.id === id)?.name ?? id,
+    prop: (id) => ART.props.find((x) => x.id === id)?.name ?? id,
+  };
+  const have = new Set(['渡口栈桥-sheet.png', '沈知微-sheet.png']);
+  const pack = exportPack(REF, SCRIPT, { names, sheetExists: (f) => have.has(f), dir: 'h3' });
+  eq(pack.modes.join(','), 'ref2va', '导出按数据识别格式，命令不用变');
+  eq(pack.files.length, 11, '十段 prompt.md + 一份 manifest');
+  const md = pack.files.find((f) => f.path === 'h3/E01-01/prompt.md').content;
+  ok(md.startsWith('# E01-01 · H3 提示词（全能参考）'), 'prompt.md 标题标出格式');
+  ok(md.includes('- Picture 1 = 渡口栈桥 → ref-1.png\n'), '附件对照：Picture 1 是场景设定图');
+  ok(md.includes('- Picture 3 = 老周 → ref-3.png（缺）'), '找不到的设定图标「缺」');
+  ok(md.includes('用 export --style <文件> 补上'), '没给画风句要明说');
+  ok(md.includes('---\n\nsubject_definitions:'), '分隔线以下是 h3Prompt');
+  const m = pack.manifest.find((x) => x.segment === 'E01-01');
+  eq(m.mode, 'ref2va', 'manifest 写明格式');
+  eq(m.attachments.length, 5, 'E01-01 挂五张设定图');
+  eq(m.attachments[0].path, 'h3/E01-01/ref-1.png', '设定图拷成 ref-<n>.png');
+  eq(m.attachments[4].subject, 'Subject 5', '附件对得上 <Subject N>');
+  eq(m.missing.length, 3, '缺的设定图逐张标注');
+  ok(!('pictures' in m) && !JSON.stringify(m).includes('f1.png'), '全能参考不挂分镜图');
+  ok(pack.copies.some((c) => c.file === '沈知微-sheet.png' && c.to === 'h3/E01-01/ref-2.png'), '找得到的设定图交给 CLI 拷进包');
+
+  const styled = exportPack(REF, SCRIPT, { names, style: 'The target video uses a muted period-drama look.' });
+  const smd = styled.files.find((f) => f.path === 'E01-01/prompt.md').content;
+  ok(smd.includes('detailed_description:\nThe target video uses a muted period-drama look.\n[Shot 1]'), '--style 的画风句插在 [Shot 1] 之前');
+  ok(smd.includes('画风开场句已按 --style 插在'), '插了画风句也明说');
+
+  const old = exportPack(FIXTURE, SCRIPT, {});
+  eq(old.manifest[0].mode, 'i2va', '旧数据导出照旧，manifest 标出多图对齐');
+}
+
 /* ---------------- validateStoryboard 结构检查 ---------------- */
 
 eq(validateStoryboard(FIXTURE, CTX).length, 0, '样例零违规');
@@ -769,7 +953,7 @@ ok(html.includes('生成批次单'), '03 生成批次单');
 ok(html.includes('配音对齐单'), '04 配音对齐单');
 ok(html.includes('✓ 质量门 18 / 18'), '页眉徽章全绿');
 // 提示词面板：H3 与 Seedance 两个页签并列，默认 H3；复制键跟着当前页签（前端切换时改 data-copy）
-eq((html.match(/<button class="ptab on" data-i="0">H3 提示词<\/button><button class="ptab" data-i="1">Seedance 提示词<\/button>/g) ?? []).length, 10, '每段都有 H3 / Seedance 两个页签');
+eq((html.match(/<button class="ptab on" data-i="0">H3 提示词 · 多图对齐<\/button><button class="ptab" data-i="1">Seedance 提示词<\/button>/g) ?? []).length, 10, '每段都有 H3 / Seedance 两个页签，H3 页签标出格式');
 eq((html.match(/<pre class="pp">@\[图片1\] = /g) ?? []).length, 10, '每段都有程序拼好的 Seedance 提示词');
 ok(html.includes("panel.querySelector('.pp-h .copy').dataset.copy"), '切页签时复制键换成当前那一份');
 ok(html.includes(`<p class="seg-block"><b>走位</b>${FIXTURE.episodes[0].segments[0].blocking}</p>`), '段卡显示走位');
@@ -931,4 +1115,19 @@ ok(html.includes('老周'), 'html 里 ID 换成名字');
   ok(renderMarkdown(doc, CTX).includes('| ots-shot-reverse |'), '不挂卡库时配方列退回裸 id');
   ok(renderMarkdown(FIXTURE, CTX).includes('| — |'), '没引用配方的切在配方列写 —');
 }
+/* ---------------- 报告里的 H3 格式标记 ---------------- */
+
+{
+  const html = renderHtml(REF, CTX);
+  eq((html.match(/<button class="ptab on" data-i="0">H3 提示词 · 全能参考<\/button>/g) ?? []).length, 10, '全能参考的段，H3 页签标出格式');
+  ok(html.includes('<p class="pp-refs" data-for="0">附件：Picture 1 = 渡口栈桥 · Picture 2 = 沈知微 · Picture 3 = 老周 · Picture 4 = 胡二爷 · Picture 5 = 旧皮箱</p>'), '提示词面板列出 Picture 对应哪张设定图');
+  ok(html.includes("el.hidden = Number(el.dataset.for) !== i"), '附件行跟着 H3 页签显示，切到 Seedance 时隐藏');
+  ok(!renderHtml(FIXTURE, CTX).includes('class="pp-refs"'), '多图对齐的段不出附件行');
+  const md = renderMarkdown(REF, CTX);
+  ok(md.includes('**H3 视频提示词 · 全能参考**\n\n附件：Picture 1 = 渡口栈桥'), 'md 每段标出格式并列出附件');
+  ok(renderMarkdown(FIXTURE, CTX).includes('**H3 视频提示词 · 多图对齐**\n\n```text'), 'md 多图对齐的段照旧直接接提示词');
+  const en = renderHtml(REF, { ...CTX, lang: 'en' });
+  ok(en.includes('H3 prompt · full reference') && en.includes('Attachments: Picture 1 = 渡口栈桥'), 'en 界面的格式标记和附件行英文');
+}
+
 console.log(`✓ ${passed} 项自测全部通过`);

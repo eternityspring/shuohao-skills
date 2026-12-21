@@ -152,12 +152,16 @@ export function h3Remainder(prompt) {
     .replace(/"[^"\n]*"/g, ' ');
 }
 
-/** 把 h3Prompt 的描述正文按 [镜头 k] / [Shot k] 切成每个分镜自己的段落。 */
-export function h3CutSlices(prompt, cutCount, lang = 'en') {
-  const tk = H3_TOKENS[lang] ?? H3_TOKENS.zh;
+/**
+ * 把 h3Prompt 的描述正文按 [镜头 k] / [Shot k] 切成每个分镜自己的段落。
+ * 全能参考格式的正文在 detailed_description，多图对齐格式的在 integrated_multimodal_description。
+ */
+export function h3CutSlices(prompt, cutCount, lang = 'en', mode = h3Mode(prompt)) {
+  const tk = mode === 'ref2va' ? H3_TOKENS.en : H3_TOKENS[lang] ?? H3_TOKENS.zh;
   const h3 = String(prompt ?? '');
-  const bodyStart = h3.indexOf(tk.fields[0]);
-  const bodyEnd = h3.indexOf(tk.fields[1]);
+  const [first, next] = mode === 'ref2va' ? [H3_REF_FIELDS[3], H3_REF_FIELDS[4]] : tk.fields;
+  const bodyStart = h3.indexOf(first);
+  const bodyEnd = h3.indexOf(next);
   if (bodyStart < 0) return [];
   const body = h3.slice(bodyStart, bodyEnd < 0 ? undefined : bodyEnd);
   const slices = [];
@@ -171,6 +175,150 @@ export function h3CutSlices(prompt, cutCount, lang = 'en') {
     slices.push(body.slice(a, b < 0 ? undefined : b));
   }
   return slices;
+}
+
+/* ------------------------------------------------------------------ */
+/* H3 全能参考（Ref2VA）：默认格式                                         */
+/* ------------------------------------------------------------------ */
+/*
+ * 写法见 references/h3-ref2va-prompt.md（学自 MiniMax 官方 ref-en.txt）。
+ * 不需要分镜图：每段挂场景、人物、道具的设定图，提示词用 <Subject N> 指代它们。
+ *
+ * 提示词仍由模型手写（六段全英文，程序翻译不了中文字段），程序推导能推导的
+ * 并逐字设门：主体编号（与附件顺序同一个函数）、每个主体出现在哪几镜、
+ * 任务类型前缀、切点时刻、每镜画内主体、说话人写法。
+ *
+ * 两种格式按内容识别：以 subject_definitions: 开头的是全能参考，其余按多图对齐查。
+ * 旧数据不用迁移。
+ */
+
+export const H3_REF_FIELDS = [
+  'subject_definitions:',
+  'summary:',
+  'retention_analysis:',
+  'detailed_description:',
+  'overall_soundscape:',
+  'non_diegetic_music:',
+];
+/** 只挂设定图时，官方任务类型就是这一个（挂了分镜图当帧锚才会多出 keyframe completion）。 */
+export const H3_REF_TASK = '[reference generation]';
+/** 官方规格：参考图最多 9 张。 */
+export const H3_REF_MAX_PICTURES = 9;
+export const H3_RETENTION_MARKS = ['fully_preserved', 'partially_preserved', 'attribute_transfer', 'weak_reference'];
+const SUBJECT_KIND_ZH = { scene: '场景', char: '人物', prop: '道具' };
+
+/** 'ref2va'（全能参考）| 'i2va'（多图对齐）。 */
+export function h3Mode(prompt) {
+  return String(prompt ?? '').trimStart().startsWith(H3_REF_FIELDS[0]) ? 'ref2va' : 'i2va';
+}
+
+/**
+ * 一段要挂的设定图，按「越需要精准参考越靠前」排：场景 → 人物（按出场顺序）→ 道具（按出场顺序）。
+ * Seedance 的参考图与 H3 全能参考的 <Subject N> 都从这里取，所以两边编号永远一致。
+ * shots 是这个主体画内出现的镜头序号（1 起）；场景每一镜都在。
+ */
+export function segSubjects(seg, sceneId = null) {
+  const cuts = seg?.cuts ?? [];
+  const shotsOf = (key, id) => cuts.flatMap((c, i) => ((c?.[key] ?? []).includes(id) ? [i + 1] : []));
+  const out = [];
+  if (sceneId) out.push({ kind: 'scene', id: sceneId, shots: cuts.map((_, i) => i + 1) });
+  for (const id of new Set(cuts.flatMap((c) => c?.characters ?? []))) {
+    if (id !== 'VO') out.push({ kind: 'char', id, shots: shotsOf('characters', id) });
+  }
+  for (const id of new Set(cuts.flatMap((c) => c?.props ?? []))) out.push({ kind: 'prop', id, shots: shotsOf('props', id) });
+  return out;
+}
+
+/** 设定图附件：显示名 + 文件名（<名字 slug>-sheet.png）。names 缺省时用编号。 */
+export function sheetRefs(seg, sceneId = null, names = {}) {
+  return segSubjects(seg, sceneId).map((s, i) => {
+    const label = (names[s.kind] ?? ((id) => id))(s.id);
+    return { n: i + 1, kind: s.kind, id: s.id, label, file: `${slug(label)}-sheet.png`, shots: s.shots };
+  });
+}
+
+/** retention_analysis 每行的固定开头：<Subject 2> (appears in [Shot 1], [Shot 3]): */
+export function h3RetentionHead(k, shots) {
+  return `<Subject ${k}> (appears in ${shots.map((x) => `[Shot ${x}]`).join(', ')}):`;
+}
+
+/** 按行首字段名切段；缺字段或顺序不对返回 null。 */
+export function h3Sections(prompt, fields = H3_REF_FIELDS) {
+  const h3 = String(prompt ?? '');
+  const pos = fields.map((f) => {
+    const m = new RegExp(`^[ \\t]*${f}`, 'm').exec(h3);
+    return m ? m.index + m[0].length - f.length : -1;
+  });
+  if (pos.some((p) => p < 0) || pos.some((p, i) => i > 0 && p <= pos[i - 1])) return null;
+  return pos.map((p, i) => h3.slice(p + fields[i].length, i + 1 < pos.length ? pos[i + 1] : undefined).trim());
+}
+
+/**
+ * 画风开场句：官方格式要求它写在 detailed_description 的 [Shot 1] 之前。
+ * 本仓库的规矩是画风由调用方附加，所以提示词里不写，export --style 在这里插入。
+ */
+export function h3WithStyle(prompt, style) {
+  const s = String(style ?? '').trim().replace(/\s*\n\s*/g, ' ');
+  if (!s) return String(prompt ?? '');
+  return String(prompt ?? '').replace(/^([ \t]*detailed_description:)[ \t]*\n?/m, (_, head) => `${head}\n${s}\n`);
+}
+
+/**
+ * 全能参考格式的结构检查，返回问题清单（空 = 通过）。
+ * subjects 为 null（没给剧本、不知道场景）时只查不依赖主体的部分。
+ */
+export function ref2vaProblems(prompt, cuts = [], subjects = null) {
+  const h3 = String(prompt ?? '');
+  const sec = h3Sections(h3);
+  if (!sec) return [`六个字段缺失或顺序不对（${H3_REF_FIELDS.join(' → ')}）`];
+  const [defs, summary, retention, desc] = sec;
+  const out = [];
+  if (!summary.startsWith(H3_REF_TASK)) out.push(`summary 要以 ${H3_REF_TASK} 开头——只挂设定图时任务类型就是它`);
+  if (!desc.startsWith('[Shot 1]')) out.push('detailed_description 要直接从 [Shot 1] 开始——画风开场句由 export --style 插入，不手写');
+  const starts = cutStarts(cuts);
+  for (let k = 2; k <= cuts.length; k++) {
+    const mark = H3_TOKENS.en.cutMark(k, h3CutTime(starts[k - 1]));
+    if (!desc.includes(mark)) out.push(`缺「${mark}」——切点时刻必须等于前面分镜秒数的累计`);
+  }
+  if (/\(S\d/.test(retention)) out.push('retention_analysis 里不写 (Sx) 说话人编号');
+  if (/<(?:Video|Audio) \d+>/.test(h3)) out.push('这一段只挂设定图，不该出现 <Video N> / <Audio N>');
+  if (!subjects) return out;
+
+  const n = subjects.length;
+  if (n > H3_REF_MAX_PICTURES) out.push(`要挂 ${n} 张设定图，超过 H3 上限 ${H3_REF_MAX_PICTURES} 张——拆段，或删减这一段的 cut.props`);
+  const defLines = defs.split('\n').map((l) => l.trim());
+  const retLines = retention.split('\n').map((l) => l.trim());
+  subjects.forEach((s, i) => {
+    const k = i + 1;
+    const who = `${SUBJECT_KIND_ZH[s.kind]} ${s.id}`;
+    const def = defLines.find((l) => l.startsWith(`<Subject ${k}> is `));
+    if (!def) out.push(`subject_definitions 缺「<Subject ${k}> is …」（${who}）`);
+    else if (!def.includes(`<Picture ${k}>`)) out.push(`<Subject ${k}>（${who}）的定义没有注明来源 <Picture ${k}>`);
+    const head = h3RetentionHead(k, s.shots);
+    const ret = retLines.find((l) => l.startsWith(`<Subject ${k}> `));
+    if (!ret?.startsWith(head)) {
+      out.push(`retention_analysis 缺「${head} …」（${who}，出场镜头由 cuts 推导）`);
+    } else if (!H3_RETENTION_MARKS.some((m) => ret.startsWith(`${head} ${m} - `))) {
+      out.push(`<Subject ${k}> 的保留标记要是 ${H3_RETENTION_MARKS.join(' / ')} 之一，后接「 - 」`);
+    }
+  });
+  const stray = new Set();
+  for (const m of h3.matchAll(/<(?:Subject|Picture) (\d+)>/g)) {
+    if (Number(m[1]) < 1 || Number(m[1]) > n) stray.add(m[0]);
+  }
+  if (stray.size) out.push(`出现了没有对应附件的标签 ${[...stray].join(' ')}——这一段只挂 ${n} 张设定图`);
+  if (subjects[0]?.kind === 'scene' && !desc.includes('<Subject 1>')) out.push('detailed_description 没有用到场景 <Subject 1>');
+  const slices = h3CutSlices(h3, cuts.length, 'en', 'ref2va');
+  subjects.forEach((s, i) => {
+    if (s.kind === 'scene') return;
+    for (const shot of s.shots) {
+      const slice = slices[shot - 1];
+      if (slice != null && !slice.includes(`<Subject ${i + 1}>`)) {
+        out.push(`[Shot ${shot}] 里没有 <Subject ${i + 1}>（${SUBJECT_KIND_ZH[s.kind]} ${s.id} 在这一切画内）`);
+      }
+    }
+  });
+  return out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -219,10 +367,7 @@ export function seedancePrompt(seg, { scene = null, names = {}, image = null, co
   const frames = cuts.map((_, ci) => (image ? image('frame', `${seg.id}/f${ci + 1}.png`) : null));
   const refs = [];
   if (!cuts.length || !frames.every(Boolean)) {
-    const sheet = (label) => ({ kind: 'sheet', label, file: `${slug(label)}-sheet.png` });
-    if (scene?.sceneId) refs.push(sheet(nm.scene(scene.sceneId)));
-    for (const id of new Set(cuts.flatMap((c) => c?.characters ?? []))) if (id !== 'VO') refs.push(sheet(nm.char(id)));
-    for (const id of new Set(cuts.flatMap((c) => c?.props ?? []))) refs.push(sheet(nm.prop(id)));
+    for (const r of sheetRefs(seg, scene?.sceneId, nm)) refs.push({ kind: 'sheet', label: r.label, file: r.file });
   }
   const frameRef = new Map();
   frames.forEach((src, ci) => {
@@ -541,6 +686,8 @@ export function gateReport(board, ctx = {}) {
   let recipeRefs = 0;
   // 提示词语言：默认英文——官方规范的口径（台词仍在 <d> 里保留原文）；'zh' 可切整条中文
   const promptLang = board?.promptLang ?? 'en';
+  // H3 两种格式按内容识别；一份投产包只能是一种
+  const modeCount = { ref2va: 0, i2va: 0 };
 
   // 视频提示词禁人名：outline 的名字 + cast 的名字与别名。这是 H3 与 Seedance 官方规范的要求，
   // 不跟着语言变；分镜图提示词反过来直呼其名——名字指向挂上去的那张设定图
@@ -573,10 +720,19 @@ export function gateReport(board, ctx = {}) {
       }
 
       const h3 = String(seg?.h3Prompt ?? '');
-      // H3 结构：首行对齐指令逐字对账（由分镜结构按 promptLang 推导），三字段按序，切点时刻逐个对
+      const mode = h3Mode(h3);
+      modeCount[mode] += 1;
+      const scene = sEp ? sEp.scenes[seg?.sceneIndex - 1] : null;
+      // 主体编号要知道场景是哪个——没给剧本就只查不依赖主体的部分
+      const subjects = scene ? segSubjects(seg, scene.sceneId) : null;
+      // H3 结构，全能参考：六段按序、任务类型前缀、主体定义与出场镜头、切点时刻、每镜画内主体
+      // 多图对齐：首行对齐指令逐字对账（由分镜结构按 promptLang 推导），三字段按序，切点时刻逐个对
       const tk = H3_TOKENS[promptLang] ?? H3_TOKENS.zh;
       const wantLine = h3AlignmentLine(cuts, promptLang);
-      if (!h3.trimStart().startsWith(wantLine)) {
+      if (mode === 'ref2va') {
+        if (promptLang !== 'en') bad.h3s.push(`${sid} 是全能参考格式，它只有官方英文口径——promptLang 要设成 en`);
+        for (const x of ref2vaProblems(h3, cuts, subjects)) bad.h3s.push(`${sid} ${x}`);
+      } else if (!h3.trimStart().startsWith(wantLine)) {
         bad.h3s.push(`${sid} 首行对齐指令和分镜结构对不上（promptLang=${promptLang}）`);
       } else {
         const idx = tk.fields.map((f) => h3.indexOf(f));
@@ -606,8 +762,7 @@ export function gateReport(board, ctx = {}) {
       if (/[<>]/.test(String(seg?.soundscape ?? ''))) bad.sd.push(`${sid} 的 soundscape 自带了 <>——程序会套`);
       if (/[（）()]/.test(String(seg?.music ?? ''))) bad.sd.push(`${sid} 的 music 自带了括号——程序会套（）`);
 
-      const slices = h3CutSlices(h3, cuts.length, promptLang);
-      const scene = sEp ? sEp.scenes[seg?.sceneIndex - 1] : null;
+      const slices = h3CutSlices(h3, cuts.length, promptLang, mode);
       if (sEp && !scene) bad.refs.push(`${sid} 的 sceneIndex ${seg?.sceneIndex} 在剧本第 ${ep.ep} 集里不存在`);
       if (scene) {
         if (seg.sceneIndex < prevSceneIndex) bad.coverage.push(`${sid} 场次顺序倒退`);
@@ -696,6 +851,11 @@ export function gateReport(board, ctx = {}) {
               dlg += b.seconds;
               const re = new RegExp(`<d>\\[[^\\]]+\\]\\s*${b.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*</d>`);
               if (!re.test(h3)) bad.h3d.push(`${sid} 的 h3Prompt 缺台词「${b.text.slice(0, 12)}…」的 <d> 块`);
+              // 全能参考：画面里有设定图的说话人写成 <Subject N> (Sx)，画外说话也保持这个写法
+              const k = mode === 'ref2va' ? (subjects ?? []).findIndex((x) => x.kind === 'char' && x.id === b.speaker) + 1 : 0;
+              if (k > 0 && slices[ci] != null && !slices[ci].includes(`<Subject ${k}> (S`)) {
+                bad.h3d.push(`${cid} 的说话人 ${b.speaker} 是 <Subject ${k}>，[Shot ${ci + 1}] 里要写成「<Subject ${k}> (Sx)」`);
+              }
             }
             if (dlg > cut.seconds) bad.fit.push(`${cid} 台词 ${r1(dlg)} 秒装不进 ${cut.seconds} 秒`);
           }
@@ -765,6 +925,10 @@ export function gateReport(board, ctx = {}) {
     }
   }
 
+  if (modeCount.ref2va && modeCount.i2va) {
+    bad.h3s.push(`同一份分镜混用两种 H3 格式（全能参考 ${modeCount.ref2va} 段、多图对齐 ${modeCount.i2va} 段）——投产包只能是一种，统一改成一种`);
+  }
+
   const SKIP_SCRIPT = '未提供 script.json，本门跳过（视为通过）';
   const SKIP_NAMES = '未提供 outline/cast，本门跳过（视为通过）';
   const SKIP_SHOTS = '未挂载配方卡库（--shots <卡片目录>），本门跳过（视为通过）';
@@ -779,8 +943,8 @@ export function gateReport(board, ctx = {}) {
   add('segment-id', '段号 E01-01 格式、按顺序连号', bad.id.length === 0, bad.id.join('；'));
   add('size-phrase', '景别中文词写进分镜图提示词', bad.size.length === 0, bad.size.join('；'));
   add('camera-phrase', '运镜用 H3 官方词表，且出现在自己的 [Shot k] 段落里', bad.camera.length === 0, bad.camera.join('；'));
-  add('h3-structure', 'H3 首行对齐指令由分镜结构推导逐字对账，切点时刻逐个对', eps.length > 0 && bad.h3s.length === 0, bad.h3s.join('；'));
-  add('h3-dialogue', '认领节拍的台词逐字进 H3 提示词的 <d> 块', bad.h3d.length === 0, script ? bad.h3d.join('；') : SKIP_SCRIPT);
+  add('h3-structure', 'H3 结构由分镜推导逐字对账：全能参考查六段、主体编号与出场镜头，多图对齐查首行对齐指令，两种都查切点时刻', eps.length > 0 && bad.h3s.length === 0, bad.h3s.join('；'));
+  add('h3-dialogue', '认领节拍的台词逐字进 H3 提示词的 <d> 块（全能参考还查说话人写成 <Subject N> (Sx)）', bad.h3d.length === 0, script ? bad.h3d.join('；') : SKIP_SCRIPT);
   add('h3-lang', `H3 提示词语言与设定一致（promptLang=${promptLang}，正文${promptLang === 'en' ? '全英文' : '中文'}、骨架 token 官方英文格式）`, bad.h3e.length === 0, bad.h3e.join('；'));
   add('frame-prompt', '分镜图提示词中文且非空', bad.frame.length === 0, bad.frame.join('；'));
   add('prompt-no-names', '视频提示词不含角色名（H3 正文与 Seedance 镜头正文；分镜图提示词直呼其名放行）', bad.names.length === 0, banned.length ? bad.names.join('；') : SKIP_NAMES);
@@ -830,7 +994,7 @@ export function validateStoryboard(board, ctx = {}) {
       const sid = seg?.id ?? '?';
       if (typeof seg?.id !== 'string') p(`${label}有段缺 id`);
       if (!Number.isInteger(seg?.sceneIndex) || seg.sceneIndex < 1) p(`${sid} 缺 sceneIndex（剧本里第几场）`);
-      if (typeof seg?.h3Prompt !== 'string') p(`${sid} 缺 h3Prompt（H3 视频提示词，写法见 references/h3-prompt.md）`);
+      if (typeof seg?.h3Prompt !== 'string') p(`${sid} 缺 h3Prompt（H3 视频提示词，默认全能参考格式，写法见 references/h3-ref2va-prompt.md）`);
       if (!Array.isArray(seg?.cuts) || seg.cuts.length === 0) {
         p(`${sid} 没有分镜`);
         continue;
@@ -895,7 +1059,10 @@ export function seedFromScript(script, epRange = null, aspectRatio = '16:9', par
 /*
  * 固定投产结构：每段一个文件夹，提示词就躺在图旁边，整个文件夹就是一次生成。
  *
- * - H3：E01-01/f1.png … fN.png + prompt.md（h3Prompt 原样），根部 manifest.json
+ * - H3 全能参考（默认）：E01-01/prompt.md + ref-<n>.png（场景、人物、道具的设定图，
+ *   按 Picture 序拷进来），根部 manifest.json 列附件与缺图；--style 的画风句插进
+ *   detailed_description 开头
+ * - H3 多图对齐：E01-01/f1.png … fN.png + prompt.md（h3Prompt 原样），根部 manifest.json
  *   按 Picture 序列出该段要挂的分镜图、秒数、缺图标注
  * - Seedance：E01-01/seedance.md（程序拼的提示词）+ 附件，根部 seedance-manifest.json
  *   按 @图片 编号列出每个附件——分镜图就是包里的 f<k>.png，设定图拷成 ref-<n>.png
@@ -904,22 +1071,47 @@ export function seedFromScript(script, epRange = null, aspectRatio = '16:9', par
  *
  * @param opts.protocol     'h3'（默认）| 'seedance'
  * @param opts.imageExists  包内相对路径 → 是否已有（分镜图）
- * @param opts.sheetExists  设定图文件名 → 是否找得到（Seedance 参考图路径用）
+ * @param opts.sheetExists  设定图文件名 → 是否找得到（H3 全能参考与 Seedance 参考图路径用）
  * @param opts.names        { scene, char, prop } → 显示名；opts.constraints 全局约束
+ * @param opts.style        画风开场句（H3 全能参考用）
  */
 export function exportPack(
   board,
   script,
-  { imageExists = () => false, sheetExists = () => false, dir = '.', protocol = 'h3', names = {}, constraints = [] } = {},
+  { imageExists = () => false, sheetExists = () => false, dir = '.', protocol = 'h3', names = {}, constraints = [], style = '' } = {},
 ) {
   const prefix = dir === '.' ? '' : `${dir}/`;
   const expanded = expandScript(script);
   const files = [];
   const manifest = [];
   const copies = [];
+  const modes = new Set();
   let missingTotal = 0;
   for (const ep of board?.episodes ?? []) {
     for (const seg of ep?.segments ?? []) {
+      const mode = h3Mode(seg.h3Prompt);
+      if (protocol === 'h3' && mode === 'ref2va') {
+        modes.add(mode);
+        const scene = expanded.get(ep.ep)?.scenes?.[seg.sceneIndex - 1] ?? null;
+        const attachments = sheetRefs(seg, scene?.sceneId, names).map((r) => {
+          const path = `${prefix}${seg.id}/ref-${r.n}.png`;
+          const present = sheetExists(r.file);
+          if (present) copies.push({ file: r.file, to: path });
+          return { picture: `Picture ${r.n}`, subject: `Subject ${r.n}`, label: r.label, kind: r.kind, path, source: r.file, present };
+        });
+        const missing = attachments.filter((a) => !a.present).map((a) => a.path);
+        missingTotal += missing.length;
+        const head = attachments.length
+          ? attachments.map((a, i) => `- ${a.picture} = ${a.label} → ref-${i + 1}.png${a.present ? '' : '（缺）'}`).join('\n')
+          : '- （无附件）';
+        const styleNote = String(style ?? '').trim()
+          ? '画风开场句已按 --style 插在 detailed_description 开头。'
+          : '画风开场句没有提供：官方格式要求它写在 detailed_description 的 [Shot 1] 之前，用 export --style <文件> 补上。';
+        const md = `# ${seg.id} · H3 提示词（全能参考）\n\n附件按 Picture 序号依次上传，提示词里的 <Subject N> 就是 Picture N：\n\n${head}\n\n${styleNote}\n\n---\n\n${h3WithStyle(seg.h3Prompt, style)}\n`;
+        files.push({ path: `${prefix}${seg.id}/prompt.md`, content: md });
+        manifest.push({ segment: seg.id, mode, seconds: segSeconds(seg), cuts: (seg.cuts ?? []).length, prompt: `${prefix}${seg.id}/prompt.md`, attachments, missing });
+        continue;
+      }
       if (protocol === 'seedance') {
         const scene = expanded.get(ep.ep)?.scenes?.[seg.sceneIndex - 1] ?? null;
         const image = (kind, rel) => (kind === 'frame' && imageExists(`${prefix}${rel}`) ? rel : null);
@@ -951,8 +1143,10 @@ export function exportPack(
       const pictures = (seg.cuts ?? []).map((_, i) => `${prefix}${seg.id}/f${i + 1}.png`);
       const missing = pictures.filter((rel) => !imageExists(rel));
       missingTotal += missing.length;
+      modes.add(mode);
       manifest.push({
         segment: seg.id,
+        mode,
         seconds: segSeconds(seg),
         cuts: (seg.cuts ?? []).length,
         cutStarts: cutStarts(seg.cuts),
@@ -964,7 +1158,7 @@ export function exportPack(
   }
   const manifestName = protocol === 'seedance' ? 'seedance-manifest.json' : 'manifest.json';
   files.push({ path: `${prefix}${manifestName}`, content: JSON.stringify(manifest, null, 2) + '\n' });
-  return { files, manifest, missingTotal, copies };
+  return { files, manifest, missingTotal, copies, modes: [...modes] };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1002,8 +1196,8 @@ const GATE_LABELS_EN = {
   'segment-id': 'Segment IDs in E01-01 format, sequential',
   'size-phrase': 'Chinese shot-size word present in the frame prompt',
   'camera-phrase': 'Camera move from the official H3 vocabulary, inside its own [Shot k] passage',
-  'h3-structure': 'H3 alignment line derived from the cut structure, audited verbatim; cut times match',
-  'h3-dialogue': 'Claimed dialogue appears verbatim inside the H3 <d> blocks',
+  'h3-structure': 'H3 structure derived from the cuts and audited verbatim: full reference checks the six sections, subject numbering and appearances; multi-image alignment checks the alignment line; both check cut times',
+  'h3-dialogue': 'Claimed dialogue appears verbatim inside the H3 <d> blocks (full reference also checks speakers are written as <Subject N> (Sx))',
   'h3-lang': 'Prompt language matches the promptLang setting',
   'frame-prompt': 'Frame prompts are Chinese and non-empty',
   'prompt-no-names': 'Video prompts carry no character names (H3 body and Seedance shot text; frame prompts name characters on purpose)',
@@ -1068,6 +1262,8 @@ const I18N = {
     framePrompt: '分镜图提示词',
     h3Prompt: 'H3 提示词',
     h3Section: 'H3 视频提示词',
+    h3Mode: (m) => (m === 'ref2va' ? '全能参考' : '多图对齐'),
+    h3Refs: (list) => `附件：${list.map((a) => `Picture ${a.n} = ${a.label}`).join(' · ')}`,
     seedancePrompt: 'Seedance 提示词',
     seedanceSection: 'Seedance 视频提示词',
     blockingLabel: '走位',
@@ -1133,6 +1329,8 @@ const I18N = {
     framePrompt: 'Frame prompt',
     h3Prompt: 'H3 prompt',
     h3Section: 'H3 video prompt',
+    h3Mode: (m) => (m === 'ref2va' ? 'full reference' : 'multi-image alignment'),
+    h3Refs: (list) => `Attachments: ${list.map((a) => `Picture ${a.n} = ${a.label}`).join(' · ')}`,
     seedancePrompt: 'Seedance prompt',
     seedanceSection: 'Seedance video prompt',
     blockingLabel: 'Blocking',
@@ -1252,7 +1450,10 @@ export function renderMarkdown(board, ctx = {}) {
         ]));
       });
       const sd = seedancePrompt(seg, { scene, names: n, image: ctx.image ?? null, constraints: ctx.constraints ?? [] });
-      out.push('', `**${t.h3Section}**`, '', '```text', seg.h3Prompt ?? '', '```', '');
+      const mode = h3Mode(seg.h3Prompt);
+      out.push('', `**${t.h3Section} · ${t.h3Mode(mode)}**`, '');
+      if (mode === 'ref2va') out.push(t.h3Refs(sheetRefs(seg, scene?.sceneId, n)), '');
+      out.push('```text', seg.h3Prompt ?? '', '```', '');
       out.push(`**${t.seedanceSection}**`, '', '```text', sd.prompt, '```', '');
     }
   }
@@ -1372,6 +1573,7 @@ export function renderHtml(board, ctx = {}) {
         .map((seg) => {
           const scene = sEp?.scenes?.[seg.sceneIndex - 1];
           const starts = cutStarts(seg.cuts);
+          const mode = h3Mode(seg.h3Prompt);
           const frame = (ci) => (ctx.image ? ctx.image('frame', `${seg.id}/f${ci + 1}.png`) : null);
           const has = (ci) => frame(ci) != null;
 
@@ -1445,9 +1647,10 @@ ${cutRows}
     </ol>
     <div class="ppanel">
       <div class="pp-h">
-        <span class="ptabs"><button class="ptab on" data-i="0">${esc(t.h3Prompt)}</button><button class="ptab" data-i="1">${esc(t.seedancePrompt)}</button></span>
+        <span class="ptabs"><button class="ptab on" data-i="0">${esc(`${t.h3Prompt} · ${t.h3Mode(mode)}`)}</button><button class="ptab" data-i="1">${esc(t.seedancePrompt)}</button></span>
         <button class="copy" data-copy="${esc(seg.h3Prompt ?? '')}">${esc(t.copy)}</button>
       </div>
+      ${mode === 'ref2va' ? `<p class="pp-refs" data-for="0">${esc(t.h3Refs(sheetRefs(seg, scene?.sceneId, n)))}</p>` : ''}
       <pre class="pp on">${esc(seg.h3Prompt ?? '')}</pre>
       <pre class="pp">${esc(seedancePrompt(seg, { scene, names: n, image: ctx.image ?? null, constraints: ctx.constraints ?? [] }).prompt)}</pre>
     </div>
@@ -1612,6 +1815,8 @@ section.top-sec{margin-top:34px}
   white-space:pre-wrap;word-break:break-word;max-height:400px;overflow-y:auto;
   scrollbar-width:thin;scrollbar-color:var(--rule-2) transparent}
 .pp.on{display:block}
+.pp-refs{margin:0;padding:7px 12px 0;font:400 11px/1.6 var(--sans);color:var(--ink-3)}
+.pp-refs[hidden]{display:none}
 .pp::-webkit-scrollbar{width:6px}
 .pp::-webkit-scrollbar-thumb{background:var(--rule-2);border-radius:3px}
 .cuts{margin:0;padding:0;list-style:none}
@@ -1807,6 +2012,7 @@ document.addEventListener('click', (e) => {
   const i = Number(tab.dataset.i);
   panel.querySelectorAll('.ptab').forEach((b, k) => b.classList.toggle('on', k === i));
   panel.querySelectorAll('.pp').forEach((pre, k) => pre.classList.toggle('on', k === i));
+  panel.querySelectorAll('.pp-refs').forEach((el) => { el.hidden = Number(el.dataset.for) !== i; });
   panel.querySelector('.pp-h .copy').dataset.copy = panel.querySelectorAll('.pp')[i].textContent;
 });
 
@@ -1863,12 +2069,16 @@ const USAGE = `novel-storyboard.mjs — novel-storyboard skill 的确定性工�
          [--shots <卡片目录>]                  报告的「配方」列显示卡名并标注建议景别／运镜的偏离
          [--constraints <file>]               Seedance 全局约束，一行一条（程序补上无字幕、多人禁双胞胎）
   export <sb.json> --script <script.json>     导出投产包，每段一个文件夹
-         [--protocol h3|seedance]             h3（默认）：<段号>/prompt.md + f1..fN.png，根部 manifest.json
+         [--protocol h3|seedance]             h3（默认）：<段号>/prompt.md + 附件，根部 manifest.json
+                                                全能参考格式附件是设定图 ref-<n>.png，多图对齐格式是分镜图 f1..fN.png
+                                                （格式跟着 h3Prompt 的写法走，不用另外指定）
                                               seedance：<段号>/seedance.md + 附件，根部 seedance-manifest.json
          [--out .]                            输出目录
-         [--frames <dir>]                     从这里把 <段号>/f<切序>.png 拷进投产包；不给就只认包里现成的图
-         [--images <dir>]                     Seedance 参考图路径的设定图目录（默认 ./images），找到就拷进包
-         [--outline] [--art] [--constraints]  名字与全局约束，同 render
+         [--images <dir>]                     设定图目录（默认 ./images），找 <名字>-sheet.png，找到就拷进包
+         [--outline] [--art]                  设定图按名字找，全能参考和 Seedance 都要给
+         [--style <file>]                     画风开场句（英文一两句），插进全能参考的 detailed_description 开头
+         [--frames <dir>]                     从这里把 <段号>/f<切序>.png 拷进投产包（多图对齐与 Seedance 用）
+         [--constraints <file>]               Seedance 全局约束，同 render
   stats                                       读当前目录的 .gates.jsonl，汇总哪道门最常响、
                                               哪道门从没响过（validate/checkup 会自动累积）
   slug <name>                                 剧名转安全文件名
@@ -2035,7 +2245,7 @@ function main(argv) {
 
   if (cmd === 'export') {
     const [path] = rest;
-    if (!path) throw new Error('用法：export <storyboard.json> --script <script.json> [--protocol h3|seedance] [--out h3] [--frames <dir>] [--images <dir>]');
+    if (!path) throw new Error('用法：export <storyboard.json> --script <script.json> [--protocol h3|seedance] [--out h3] [--images <dir>] [--style <file>] [--frames <dir>]');
     const board = readJson(path);
     const ctx = loadCtx(rest);
     if (!ctx.script) throw new Error('分镜离开剧本没有意义——必须给 --script <script.json>');
@@ -2043,12 +2253,14 @@ function main(argv) {
     const protocol = flag(rest, '--protocol', 'h3');
     if (!['h3', 'seedance'].includes(protocol)) throw new Error(`--protocol 只能是 h3 或 seedance，实际是 ${protocol}`);
     // 分镜图在哪由用户指定：给了 --frames 就把找得到的拷进包里，不要求用户先手动放进去
+    // H3 全能参考的段不挂分镜图，不拷
     const framesFlag = flag(rest, '--frames');
     let copied = 0;
     if (framesFlag) {
       const from = resolve(framesFlag);
       for (const ep of board?.episodes ?? []) {
         for (const seg of ep?.segments ?? []) {
+          if (protocol === 'h3' && h3Mode(seg.h3Prompt) === 'ref2va') continue;
           (seg.cuts ?? []).forEach((_, i) => {
             const src = join(from, seg.id, `f${i + 1}.png`);
             const dst = resolve(dir, seg.id, `f${i + 1}.png`);
@@ -2060,8 +2272,11 @@ function main(argv) {
         }
       }
     }
-    // Seedance 参考图路径要挂设定图：从 --images 指定的目录找，找到就拷进包里
+    // H3 全能参考与 Seedance 参考图路径要挂设定图：从 --images 指定的目录找，找到就拷进包里
     const sheetsDir = resolve(flag(rest, '--images', 'images'));
+    // 画风开场句（H3 全能参考用）：一个文件，内容是一两句英文
+    const styleFlag = flag(rest, '--style');
+    const style = styleFlag ? readFileSync(resolve(styleFlag), 'utf8').trim() : '';
     const pack = exportPack(board, ctx.script, {
       imageExists: (rel) => existsSync(resolve(rel)),
       sheetExists: (file) => existsSync(join(sheetsDir, file)),
@@ -2069,6 +2284,7 @@ function main(argv) {
       protocol,
       names: namer(ctx),
       constraints: ctx.constraints,
+      style,
     });
     for (const f of pack.files) {
       mkdirSync(resolve(f.path, '..'), { recursive: true });
@@ -2084,7 +2300,17 @@ function main(argv) {
       console.log('  视觉风格（画风层）不在包里，提交时附加');
       return;
     }
-    console.log(`✓ ${segN} 段投产包 → ${resolve(dir)}/（每段一个文件夹：分镜图 + prompt.md；根部 manifest.json）`);
+    if (pack.modes.length > 1) console.log('⚠️ 这份分镜混用了全能参考与多图对齐两种格式（validate 会拦），每段按自己的格式导出');
+    if (pack.modes.includes('ref2va')) {
+      console.log(`✓ ${segN} 段 H3 投产包（全能参考）→ ${resolve(dir)}/（每段一个文件夹：prompt.md + 设定图 ref-<n>.png；根部 manifest.json）`);
+      console.log(`  从 ${sheetsDir} 拷入 ${pack.copies.length} 张设定图`);
+      if (!ctx.outline || !ctx.art) console.log('⚠️ 没给 --outline / --art：设定图只能按编号找（C01-sheet.png、S01-sheet.png），名字对不上就全部标缺');
+      if (pack.missingTotal) console.log(`⚠️ 缺 ${pack.missingTotal} 张附件，已在 manifest.json 的 missing 里标注——提交前先补齐`);
+      if (!style) console.log('⚠️ 没给 --style：detailed_description 缺画风开场句（官方格式要求写在 [Shot 1] 之前）');
+      else if (CJK.test(style)) console.log('⚠️ --style 里有中文：官方要求六段全英文，画风句也写英文');
+      if (pack.modes.length === 1) return;
+    }
+    console.log(`✓ ${segN} 段投产包（多图对齐）→ ${resolve(dir)}/（每段一个文件夹：分镜图 + prompt.md；根部 manifest.json）`);
     if (framesFlag) console.log(`  从 ${resolve(framesFlag)} 拷入 ${copied} 张分镜图`);
     if (pack.missingTotal) console.log(`⚠️ 缺 ${pack.missingTotal} 张分镜图，已在 manifest 的 missing 里标注——喂 H3 前先补齐`);
     return;
