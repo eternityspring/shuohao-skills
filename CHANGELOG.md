@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.3.0 — 分镜可写入生成上限，单集大纲修正 — 2026-12-21
+
+2.1.0 之后第一个打标签的版本：**2.2.0 新增的 novel-staging（开场站位）和 2.2.1 的改动从这一版起包含在发布包里**，另外收进几处之前没有发布的修正。novel-characters、novel-art、novel-script 仍是 2.0.0，novel-staging 仍是 1.0.1。
+
+- **novel-storyboard 2.1.0**
+  - `seed` 新增 `--max-segment` / `--max-cut` / `--min-cut`，把视频模型的生成上限直接写进底稿顶层 `params`；不传时输出与以前完全一致（#44）
+  - 交付表引用的 `params.maxShotSeconds` 并不存在，改成实际的 `maxSegmentSeconds`，「单镜头 ≤ 15 秒」改为「单段」；`promptLang` 的说明改成全篇一个值（#44）
+  - 画幅合同：顶层 `aspectRatio` 只接受 `16:9` 或 `9:16`，`seed --aspect` 写入，结构检查校验；报告的分镜图位跟着画幅排版，竖屏剧不再被裁成一条横带
+  - 自测共 338 项
+- **novel-outline 2.0.1**：单集大纲在第 1 集安排了大爆点时，G6 不再误拦（原来按「首个大爆点早于最后一集」判断，单集时永远不成立）；中英文报告写明单集的例外。自测共 293 项（#45）
+- **character-refs 2.1.1**：Windows 兼容——自定义命令按平台选择 shell（Windows 使用 cmd.exe），路径转换只在需要时进行；自测夹具改用 `file://` 地址，命令模板断言固定按 posix 平台（#27、#28、#33）
+- 文档里写的自测项数与实际对齐（novel-outline 293 项、novel-characters 337 项）
+
 ## 2.2.1 — novel-staging 默认交付 HTML 工具报告 — 2026-10-15
 
 - novel-staging 1.0.1 默认交付可拖动调整站位、坐站和朝向的 `staging-report.html`；JSON 作为工作数据保存，Markdown 按需导出。
