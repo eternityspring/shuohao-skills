@@ -31,6 +31,10 @@
 <td><a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_shuohao-skills">优云智算</a>提供高性价比 H3 视频生成服务，涵盖文生视频、首尾帧及全能参考。支持最长 30s 视频、4K 画质，768P 仅 0.08 元/秒。支持 API 调用、企业高并发、自助开票。通过<a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_shuohao-skills">专属链接</a>注册，即可领取免费赠送额度。</td>
 </tr>
 <tr>
+<td width="180"><a href="https://apihot.ai"><img src="assets/apihot-logo.png" alt="APIHot" width="150"></a></td>
+<td><strong><a href="https://apihot.ai">APIHot</a>｜一站式多模态 AI API 服务平台</strong><br>APIHot 提供高性价比的 AI 文本、图像及视频生成服务，一套 API 即可接入多款主流 AI 模型。Seedance、HappyWan 等热门视频生成模型享有极具竞争力的价格，特别适合 AI 短剧、AI 漫剧及规模化视频制作。<br>🎬 Seedance 2.5 — 480p 视频生成 $0.091295/秒起，会员阶梯定价低至 $0.082175/秒。<br>从角色设计、分镜生图到视频生成，帮助创作者降低制作成本，让同样的预算创造更多优质内容。<a href="https://apihot.ai">立即体验 →</a></td>
+</tr>
+<tr>
 <td width="180"><a href="https://studio.reelbenchai.com"><img src="assets/reelbench-first-screen.png" alt="Reelbench Studio" width="150"></a></td>
 <td><a href="https://studio.reelbenchai.com">Reelbench Studio</a> 是本 skill 项目作者开发的付费 AI 影视工作台，交付的是能离线运行的源码。本地 Codex 负责理解、拆解与编排，自部署 ComfyUI 负责图像与视频生成，素材和项目都留在你自己的设备里。</td>
 </tr>
