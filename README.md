@@ -26,6 +26,10 @@ English | [中文](README.zh.md) | [X @eternityspring](https://x.com/eternityspr
 
 <table>
 <tr>
+<td width="180"><a href="https://apihot.ai/r/Ab3k9"><img src="assets/apihot-logo.png" alt="APIHot" width="150"></a></td>
+<td><strong><a href="https://apihot.ai/r/Ab3k9">APIHot</a> | All-in-One Multimodal AI API Platform</strong><br>APIHot provides cost-effective AI text, image, and video generation services through a single API, giving you access to leading AI models. Competitive pricing on popular video generation models like Seedance and HappyWan makes APIHot ideal for AI short dramas, motion comics, and large-scale video production.<br>🎬 Seedance 2.5 — from $0.091295/second at 480p, with tiered pricing as low as $0.082175/second.<br>From character design and storyboard creation to video generation, APIHot helps creators reduce production costs and create more high-quality content with the same budget. <a href="https://apihot.ai/r/Ab3k9">Get started →</a></td>
+</tr>
+<tr>
 <td width="180"><a href="https://go.apimart.ai/tw-shuohao-skills"><img src="assets/apimart-logo.png" alt="APIMart" width="150"></a></td>
 <td>Thanks to <a href="https://go.apimart.ai/tw-shuohao-skills">APIMart</a> for sponsoring this project! APIMart is a low-cost API platform for AI image & video generation — GPT-Image-2 from $0.006/image, 160+ images per dollar. One async API covers both image and video: submit a task, get an ID, fetch results via polling or callback. Batch tens of thousands of images without timeouts, switch models without changing code. Pay-as-you-go with no monthly fee — <a href="https://go.apimart.ai/tw-shuohao-skills">sign up here</a> to get started.</td>
 </tr>
@@ -36,10 +40,6 @@ English | [中文](README.zh.md) | [X @eternityspring](https://x.com/eternityspr
 <tr>
 <td width="180"><a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_shuohao-skills"><img src="assets/compshare-logo.png" alt="优云智算" width="150"></a></td>
 <td><a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_shuohao-skills">优云智算</a>提供高性价比 H3 视频生成服务，涵盖文生视频、首尾帧及全能参考。支持最长 30s 视频、4K 画质，768P 仅 0.08 元/秒。支持 API 调用、企业高并发、自助开票。通过<a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_shuohao-skills">专属链接</a>注册，即可领取免费赠送额度。</td>
-</tr>
-<tr>
-<td width="180"><a href="https://apihot.ai/r/Ab3k9"><img src="assets/apihot-logo.png" alt="APIHot" width="150"></a></td>
-<td><strong><a href="https://apihot.ai/r/Ab3k9">APIHot</a> | All-in-One Multimodal AI API Platform</strong><br>APIHot provides cost-effective AI text, image, and video generation services through a single API, giving you access to leading AI models. Competitive pricing on popular video generation models like Seedance and HappyWan makes APIHot ideal for AI short dramas, motion comics, and large-scale video production.<br>🎬 Seedance 2.5 — from $0.091295/second at 480p, with tiered pricing as low as $0.082175/second.<br>From character design and storyboard creation to video generation, APIHot helps creators reduce production costs and create more high-quality content with the same budget. <a href="https://apihot.ai/r/Ab3k9">Get started →</a></td>
 </tr>
 <tr>
 <td width="180"><a href="https://studio.reelbenchai.com"><img src="assets/reelbench-first-screen-en.png" alt="Reelbench Studio" width="150"></a></td>
