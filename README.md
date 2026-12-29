@@ -31,7 +31,7 @@ English | [中文](README.zh.md) | [X @eternityspring](https://x.com/eternityspr
 </tr>
 <tr>
 <td width="180"><a href="https://go.apimart.ai/tw-shuohao-skills"><img src="assets/apimart-logo.png" alt="APIMart" width="150"></a></td>
-<td>Thanks to <a href="https://go.apimart.ai/tw-shuohao-skills">APIMart</a> for sponsoring this project! APIMart is a low-cost API platform for AI image & video generation — GPT-Image-2 from $0.006/image, 160+ images per dollar. One async API covers both image and video: submit a task, get an ID, fetch results via polling or callback. Batch tens of thousands of images without timeouts, switch models without changing code. Pay-as-you-go with no monthly fee — <a href="https://go.apimart.ai/tw-shuohao-skills">sign up here</a> to get started.</td>
+<td>Thanks to <a href="https://go.apimart.ai/tw-shuohao-skills">APIMart</a> for sponsoring this project! APIMart is a low-cost API platform for AI image and video generation. GPT-Image-2 starts at $0.0085 per image, or 115+ images per dollar. Nano Banana 2 starts at $0.012 per image, or 80+ images per dollar, with fast generation and long-term stability. One async API covers both image and video: submit a task, get an ID, and fetch results via callback. Batch tens of thousands of images without timeouts, and switch models without changing code. Pay as you go, with no monthly fee — <a href="https://go.apimart.ai/tw-shuohao-skills">sign up through this registration link</a> to get started.</td>
 </tr>
 <tr>
 <td width="180"><a href="https://metaso.cn/minimax-h3/?s=reelbench"><img src="assets/metaso-logo.png" alt="秘塔科技" width="150"></a></td>
