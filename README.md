@@ -27,7 +27,7 @@ English | [中文](README.zh.md) | [X @eternityspring](https://x.com/eternityspr
 <table>
 <tr>
 <td width="180"><a href="https://apihot.ai/r/Ab3k9"><img src="assets/apihot-logo.png" alt="APIHot" width="150"></a></td>
-<td><strong><a href="https://apihot.ai/r/Ab3k9">APIHot</a> | All-in-One Multimodal AI API Platform</strong><br>APIHot provides cost-effective AI text, image, and video generation services through a single API, giving you access to leading AI models. Competitive pricing on popular video generation models like Seedance and HappyWan makes APIHot ideal for AI short dramas, motion comics, and large-scale video production.<br>🎬 Seedance 2.5 — from $0.091295/second at 480p, with tiered pricing as low as $0.082175/second.<br>From character design and storyboard creation to video generation, APIHot helps creators reduce production costs and create more high-quality content with the same budget. <a href="https://apihot.ai/r/Ab3k9">Get started →</a></td>
+<td><strong><a href="https://apihot.ai/r/Ab3k9">APIHot</a> | All-in-One Multimodal AI API Platform</strong><br>🎬 Seedance 2.5 — video generation from $0.09/second, less than $1 for ~10 seconds. Member pricing drops to $0.08/second — the same budget gets you roughly 11% more video runtime.<br>One API, multiple leading AI models. Competitive pricing on popular video generation models like Seedance and HappyWan makes APIHot ideal for AI short dramas, AI comic dramas, and large-scale video production. <a href="https://apihot.ai/r/Ab3k9">Try it now →</a></td>
 </tr>
 <tr>
 <td width="180"><a href="https://go.apimart.ai/tw-shuohao-skills"><img src="assets/apimart-logo.png" alt="APIMart" width="150"></a></td>
